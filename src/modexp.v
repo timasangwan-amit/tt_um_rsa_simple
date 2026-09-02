@@ -1,6 +1,7 @@
 // modexp.v — Modular exponentiation: result = base^exponent mod modulus
 // Uses square-and-multiply with a shift-and-add multiplier.
-// 16-bit datapath — fits in a TT 1x1 tile.
+// 8-bit datapath — cut down from 16-bit so the design routes cleanly in a
+// sky130A TT 1x1 tile (the 16-bit version failed to converge in detail routing).
 
 `default_nettype none
 
@@ -8,17 +9,17 @@ module modexp (
         input  wire         clk,
         input  wire         rst,
         input  wire         start,
-    input  wire [15:0]  base,
-    input  wire [15:0]  exponent,
-    input  wire [15:0]  modulus,
-    output reg  [15:0]  result,
+    input  wire [7:0]   base,
+    input  wire [7:0]   exponent,
+    input  wire [7:0]   modulus,
+    output reg  [7:0]   result,
         output reg          done
 );
 
-    reg [15:0] mul_a, mul_b, mul_m;
-    reg        mul_start;
-    wire [15:0] mul_result;
-    wire        mul_done;
+    reg [7:0] mul_a, mul_b, mul_m;
+    reg       mul_start;
+    wire [7:0] mul_result;
+    wire       mul_done;
 
     modmul mul_inst (
         .clk    (clk),
@@ -38,9 +39,9 @@ module modexp (
                S_WAIT_SQ  = 3'd6,
                S_DONE     = 3'd7;
 
-    reg [2:0]  state;
-    reg [15:0] res, b;
-    reg [15:0] exp;
+    reg [2:0] state;
+    reg [7:0] res, b;
+    reg [7:0] exp;
 
     always @(posedge clk or posedge rst) begin
         if (rst) begin
@@ -55,11 +56,11 @@ module modexp (
                                 if (start) state <= S_INIT;
                             end
                             S_INIT: begin
-                                                res <= 16'd1; b <= base; exp <= exponent;
+                                                res <= 8'd1; b <= base; exp <= exponent;
                                                 state <= S_CHECK;
                             end
                             S_CHECK: begin
-                                if (exp == 16'd0) begin
+                                if (exp == 8'd0) begin
                                                         result <= res; state <= S_DONE;
                                 end else if (exp[0]) begin
                                                         mul_a <= res; mul_b <= b; mul_m <= modulus;
@@ -90,25 +91,25 @@ module modexp (
     end
 endmodule
 
-// modmul: (a * b) % m — shift-and-add, 16 cycles, no large multiplier.
+// modmul: (a * b) % m — shift-and-add, 8 cycles, no large multiplier.
 module modmul (
         input  wire         clk,
         input  wire         rst,
         input  wire         start,
-    input  wire [15:0]  a,
-    input  wire [15:0]  b,
-    input  wire [15:0]  m,
-    output reg  [15:0]  result,
+    input  wire [7:0]   a,
+    input  wire [7:0]   b,
+    input  wire [7:0]   m,
+    output reg  [7:0]   result,
         output reg          done
 );
-    reg [15:0] acc, base, bb;
-    reg [4:0]  cnt;
-    reg        active;
+    reg [7:0] acc, base, bb;
+    reg [3:0] cnt;
+    reg       active;
 
-    wire [16:0] base_dbl  = {1'b0, base} + {1'b0, base};
-    wire [15:0] base_next = (base_dbl >= {1'b0, m}) ? base_dbl[15:0] - m : base_dbl[15:0];
-    wire [16:0] acc_add   = {1'b0, acc}  + {1'b0, base};
-    wire [15:0] acc_next  = (acc_add  >= {1'b0, m}) ? acc_add[15:0]  - m : acc_add[15:0];
+    wire [8:0] base_dbl  = {1'b0, base} + {1'b0, base};
+    wire [7:0] base_next = (base_dbl >= {1'b0, m}) ? base_dbl[7:0] - m : base_dbl[7:0];
+    wire [8:0] acc_add   = {1'b0, acc}  + {1'b0, base};
+    wire [7:0] acc_next  = (acc_add  >= {1'b0, m}) ? acc_add[7:0]  - m : acc_add[7:0];
 
     always @(posedge clk or posedge rst) begin
         if (rst) begin
@@ -117,17 +118,17 @@ module modmul (
         end else begin
                     done <= 1'b0;
             if (start) begin
-                            acc    <= 16'd0;
+                            acc    <= 8'd0;
                             base   <= a % m;
                             bb     <= b;
-                            cnt    <= 5'd0;
+                            cnt    <= 4'd0;
                             active <= 1'b1;
             end else if (active) begin
-                if (cnt == 5'd16) begin
+                if (cnt == 4'd8) begin
                                     result <= acc; done <= 1'b1; active <= 1'b0;
                 end else begin
                     if (bb[0]) acc <= acc_next;
-                                    base <= base_next; bb <= bb >> 1; cnt <= cnt + 5'd1;
+                                    base <= base_next; bb <= bb >> 1; cnt <= cnt + 4'd1;
                 end
             end
         end

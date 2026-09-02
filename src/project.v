@@ -3,13 +3,11 @@
 // tt_um_rsa_simple — TinyTapeout top module
 //
 // Pinout:
-// ui_in[0] : start (pulse high for 1 cycle to begin encryption)
-// ui_in[7:1] : message[6:0] (low 7 bits of 15-bit message)
-// uio_in[7:0] : message[14:7] (next 8 bits of 15-bit message)
+// ui_in[7:0]  : message[7:0] (8-bit plaintext)
+// uio_in[0]   : start (pulse high for 1 cycle to begin encryption)
+// uio_out[1]  : done (pulses high for 1 cycle when ciphertext is valid)
 //
-// uo_out[7:0] : encrypted[7:0] (low byte of ciphertext, valid when done=1)
-// uio_out[6:0] : encrypted[14:8] (bits [14:8] of ciphertext)
-// uio_out[7] : done (pulses high for 1 cycle when result is ready)
+// uo_out[7:0] : encrypted[7:0] (ciphertext, valid when done=1)
 
 module tt_um_rsa_simple (
     input  wire [7:0] ui_in,
@@ -24,11 +22,11 @@ module tt_um_rsa_simple (
 
     wire rst = ~rst_n;
 
-    wire        start   = ui_in[0];
-    wire [15:0] message = {1'b0, uio_in[7:0], ui_in[7:1]};
+    wire       start   = uio_in[0];
+    wire [7:0] message = ui_in;
 
-    wire [15:0] encrypted;
-    wire        done;
+    wire [7:0] encrypted;
+    wire       done;
 
     rsa_simple core (
         .clk      (clk),
@@ -39,11 +37,11 @@ module tt_um_rsa_simple (
         .done     (done)
     );
 
-    assign uo_out  = encrypted[7:0];
-    assign uio_out = {done, encrypted[14:8]};
-    assign uio_oe  = 8'hFF;
+    assign uo_out  = encrypted;
+    assign uio_out = {6'b0, done, 1'b0};
+    assign uio_oe  = 8'b0000_0010;
 
-    wire _unused = &{ena, encrypted[15], 1'b0};
+    wire _unused = &{ena, uio_in[7:1], 1'b0};
 
 endmodule
 

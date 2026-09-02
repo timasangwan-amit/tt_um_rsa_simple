@@ -1,14 +1,12 @@
 """
 Cocotb testbench for tt_um_rsa_simple
-RSA encryption: ciphertext = message^193 mod 4439
+RSA encryption: ciphertext = message^5 mod 221
 
 Pin mapping (from project.v):
-  ui_in[0]      = start
-  ui_in[7:1]    = message[6:0]
-  uio_in[7:0]   = message[14:7]
-  uo_out[7:0]   = encrypted[7:0]
-  uio_out[6:0]  = encrypted[14:8]
-  uio_out[7]    = done
+  ui_in[7:0]   = message[7:0]
+  uio_in[0]    = start
+  uio_out[1]   = done
+  uo_out[7:0]  = encrypted[7:0]
 """
 
 import cocotb
@@ -17,27 +15,14 @@ from cocotb.triggers import RisingEdge, ClockCycles, with_timeout
 import asyncio
 
 
-def pack_message(msg: int) -> tuple[int, int]:
-    """Split 15-bit message into (ui_in_bits[7:1], uio_in_bits[7:0]).
-    ui_in[7:1] = message[6:0], uio_in[7:0] = message[14:7].
-    Returns (ui_in_val, uio_in_val) -- ui_in bit 0 (start) NOT set here.
-    """
-    assert 0 <= msg < (1 << 15), "message must be 15-bit (0..32767)"
-    ui_bits  = (msg & 0x7F) << 1        # message[6:0] -> ui_in[7:1]
-    uio_bits = (msg >> 7) & 0xFF        # message[14:7] -> uio_in[7:0]
-    return ui_bits, uio_bits
-
-
 def read_result(dut) -> tuple[int, bool]:
     """Read current ciphertext and done flag from DUT outputs."""
-    low  = int(dut.uo_out.value)
-    high = int(dut.uio_out.value)
-    done = bool((high >> 7) & 1)
-    ct   = ((high & 0x7F) << 8) | low  # encrypted[14:0]
+    ct   = int(dut.uo_out.value)
+    done = bool((int(dut.uio_out.value) >> 1) & 1)
     return ct, done
 
 
-def ref_rsa(message: int, e: int = 193, n: int = 4439) -> int:
+def ref_rsa(message: int, e: int = 5, n: int = 221) -> int:
     """Python reference: message^e mod n."""
     return pow(message, e, n)
 
@@ -55,17 +40,17 @@ async def reset_dut(dut):
 
 async def encrypt(dut, message: int, timeout_cycles: int = 5000) -> int:
     """Drive message + start, wait for done, return ciphertext."""
-    ui_bits, uio_bits = pack_message(message)
+    assert 0 <= message < 221, "message must be < n (221)"
 
     # Set message bits
-    dut.ui_in.value  = ui_bits
-    dut.uio_in.value = uio_bits
+    dut.ui_in.value  = message
+    dut.uio_in.value = 0
     await RisingEdge(dut.clk)
 
     # Pulse start for 1 cycle
-    dut.ui_in.value = ui_bits | 0x01   # set start bit
+    dut.uio_in.value = 0x01
     await RisingEdge(dut.clk)
-    dut.ui_in.value = ui_bits           # clear start
+    dut.uio_in.value = 0x00   # clear start
 
     # Wait for done
     for _ in range(timeout_cycles):
@@ -95,7 +80,7 @@ async def test_reset(dut):
 
 @cocotb.test()
 async def test_encrypt_small(dut):
-    """Encrypt message=2: 2^193 mod 4439, verify against Python reference."""
+    """Encrypt message=2: 2^5 mod 221, verify against Python reference."""
     clock = Clock(dut.clk, 100, units="ns")
     cocotb.start_soon(clock.start())
 
@@ -112,13 +97,13 @@ async def test_encrypt_small(dut):
 
 @cocotb.test()
 async def test_encrypt_max(dut):
-    """Encrypt message=4438 (n-1): result should be n-1 for this key."""
+    """Encrypt message=220 (n-1): verify against Python reference."""
     clock = Clock(dut.clk, 100, units="ns")
     cocotb.start_soon(clock.start())
 
     await reset_dut(dut)
 
-    msg = 4438
+    msg = 220
     expected = ref_rsa(msg)
     result   = await encrypt(dut, msg)
 
